@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Bandwidth — dynamic topo &amp; elevation band viewer</title>
   <meta name="description" content="Pan/zoom topo map of the US with dynamic contour intervals and a live elevation band highlighter, rendered from raw DEM data." />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css" />
@@ -22,33 +22,12 @@
     <div id="hud-body">
       <section class="hud-section">
         <div class="section-label">
-          <span>Elevation band</span>
-          <label class="switch" title="Show or hide the band shading">
-            <input type="checkbox" id="band-on" checked />
-            <span class="knob"></span>
-          </label>
+          <span>Elevation bands</span>
+          <button id="band-add" class="band-add" title="Add another band (up to 3)">+ band</button>
         </div>
 
-        <!-- Signature control: the track is a live legend of the band -->
-        <div id="band-slider" class="band-slider">
-          <div class="track"><div class="fill" id="band-fill"></div></div>
-          <input type="range" id="lo-range" min="0" max="14500" step="10" value="2000" aria-label="Lower elevation limit, feet" />
-          <input type="range" id="hi-range" min="0" max="14500" step="10" value="4000" aria-label="Upper elevation limit, feet" />
-        </div>
-
-        <div class="band-numbers">
-          <label>low
-            <input type="number" id="lo-num" min="-300" max="14500" step="10" value="2000" /> ft
-          </label>
-          <label>high
-            <input type="number" id="hi-num" min="-300" max="14500" step="10" value="4000" /> ft
-          </label>
-        </div>
-
-        <div class="band-style">
-          <label title="Band color">color <input type="color" id="band-color" value="#e5342b" /></label>
-          <label title="Band opacity">opacity <input type="range" id="band-alpha" min="5" max="90" step="5" value="35" /></label>
-        </div>
+        <!-- Band cards are rendered here by app.js; each track is a live legend of its band -->
+        <div id="bands"></div>
 
         <button id="preset-cass" class="preset" title="Fly to Cass, WV and highlight 2,000–4,000 ft">
           Cass, WV · 2,000–4,000 ft

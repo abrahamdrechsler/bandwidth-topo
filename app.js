@@ -33,33 +33,63 @@ const THRESHOLDS_FT = {
 };
 
 /* ————— state (URL-persisted) ————— */
+const MAX_BANDS = 3;
+const BAND_COLORS = ["#e5342b", "#f2b500", "#2b6be5"]; // red, amber, blue
+
+function intOr(v, d) { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d; }
+function clampFt(v) { return Math.min(SLIDER_MAX, Math.max(SLIDER_MIN, v)); }
+function clampAlpha(v) { return Math.min(90, Math.max(5, v)); }
+
+function normalizeBand(b) {
+  b.lo = clampFt(b.lo); b.hi = clampFt(b.hi);
+  if (b.lo >= b.hi) b.hi = Math.min(SLIDER_MAX, b.lo + 10);
+  return b;
+}
+
+/* bands URL codec: "lo,hi,rrggbb,alpha,on|lo,hi,rrggbb,alpha,on" */
+function parseBands(p) {
+  const raw = p.get("bands");
+  if (raw) {
+    const bands = raw.split("|").slice(0, MAX_BANDS).flatMap((s) => {
+      const [lo, hi, color, alpha, on] = s.split(",");
+      if (!/^[0-9a-f]{6}$/i.test(color || "")) return [];
+      return [normalizeBand({
+        lo: intOr(lo, 2000), hi: intOr(hi, 4000),
+        color: "#" + color.toLowerCase(),
+        alpha: clampAlpha(intOr(alpha, 35)),
+        on: on !== "0",
+      })];
+    });
+    if (bands.length) return bands;
+  }
+  // legacy single-band params (lo/hi/color/alpha/band) from older shared URLs
+  return [normalizeBand({
+    lo: intOr(p.get("lo"), 2000),
+    hi: intOr(p.get("hi"), 4000),
+    color: /^#[0-9a-f]{6}$/i.test(p.get("color") || "") ? p.get("color").toLowerCase() : BAND_COLORS[0],
+    alpha: clampAlpha(intOr(p.get("alpha"), 35)),
+    on: p.get("band") !== "0",
+  })];
+}
+
 const params = new URLSearchParams(location.search);
 const state = {
-  lo: clampFt(intOr(params.get("lo"), 2000)),
-  hi: clampFt(intOr(params.get("hi"), 4000)),
-  band: params.get("band") !== "0",
+  bands: parseBands(params),
   contours: params.get("contours") !== "0",
   labels: params.get("labels") !== "0",
   hillshade: params.get("hillshade") !== "0",
   streets: params.get("base") !== "topo",
-  color: /^#[0-9a-f]{6}$/i.test(params.get("color") || "") ? params.get("color") : "#e5342b",
-  alpha: Math.min(90, Math.max(5, intOr(params.get("alpha"), 35))),
 };
-if (state.lo >= state.hi) state.hi = Math.min(SLIDER_MAX, state.lo + 10);
-
-function intOr(v, d) { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d; }
-function clampFt(v) { return Math.min(SLIDER_MAX, Math.max(SLIDER_MIN, v)); }
 
 function syncUrl() {
   const p = new URLSearchParams();
-  p.set("lo", state.lo); p.set("hi", state.hi);
-  if (!state.band) p.set("band", "0");
+  p.set("bands", state.bands
+    .map((b) => [b.lo, b.hi, b.color.slice(1), b.alpha, b.on ? 1 : 0].join(","))
+    .join("|"));
   if (!state.contours) p.set("contours", "0");
   if (!state.labels) p.set("labels", "0");
   if (!state.hillshade) p.set("hillshade", "0");
   if (!state.streets) p.set("base", "topo");
-  if (state.color !== "#e5342b") p.set("color", state.color);
-  if (state.alpha !== 35) p.set("alpha", String(state.alpha));
   history.replaceState(null, "", "?" + p.toString() + location.hash);
 }
 
@@ -88,11 +118,11 @@ const contourTilesUrl = demSource.contourProtocolUrl({
 function hexToRgb(hex) {
   return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 }
-function bandColorExpression() {
-  const [r, g, b] = hexToRgb(state.color);
-  const a = state.alpha / 100;
-  const lo = state.lo * M_PER_FT;
-  const hi = Math.max(state.hi * M_PER_FT, lo + 0.02);
+function bandColorExpression(band) {
+  const [r, g, b] = hexToRgb(band.color);
+  const a = band.alpha / 100;
+  const lo = band.lo * M_PER_FT;
+  const hi = Math.max(band.hi * M_PER_FT, lo + 0.02);
   const on = `rgba(${r},${g},${b},${a})`;
   const off = "rgba(0,0,0,0)";
   // Near-step ramp: transparent below lo, solid band lo→hi, transparent above.
@@ -123,6 +153,18 @@ function overlaySources() {
   };
 }
 
+/* One color-relief layer per band, so bands stack and overlap visually. */
+function bandLayerDef(i) {
+  const band = state.bands[i];
+  return {
+    id: "elev-band-" + i,
+    type: "color-relief",
+    source: "dem",
+    layout: { visibility: band.on ? "visible" : "none" },
+    paint: { "color-relief-color": bandColorExpression(band) },
+  };
+}
+
 function overlayLayers() {
   const vis = (on) => ({ visibility: on ? "visible" : "none" });
   return [
@@ -137,13 +179,7 @@ function overlayLayers() {
         "hillshade-highlight-color": "#ffffff",
       },
     },
-    {
-      id: "elev-band",
-      type: "color-relief",
-      source: "dem",
-      layout: vis(state.band),
-      paint: { "color-relief-color": bandColorExpression() },
-    },
+    ...state.bands.map((_b, i) => bandLayerDef(i)),
     {
       id: "contour-lines",
       type: "line",
@@ -152,14 +188,17 @@ function overlayLayers() {
       layout: { ...vis(state.contours), "line-join": "round" },
       paint: {
         "line-color": "#7a5230",
-        // majors (level ≥ 1) heavier than minors; both thicken slightly with zoom
-        "line-width": ["match", ["get", "level"],
-          0, ["interpolate", ["linear"], ["zoom"], 5, 0.35, 12, 0.55, 16, 0.9],
-          ["interpolate", ["linear"], ["zoom"], 5, 0.9, 12, 1.3, 16, 2.0],
+        // majors (level ≥ 1) heavier than minors; both thicken slightly with zoom.
+        // Zoom interpolate must be the outermost expression, so match on level per stop.
+        "line-width": ["interpolate", ["linear"], ["zoom"],
+          5, ["match", ["get", "level"], 0, 0.35, 0.9],
+          12, ["match", ["get", "level"], 0, 0.55, 1.3],
+          16, ["match", ["get", "level"], 0, 0.9, 2.0],
         ],
-        "line-opacity": ["match", ["get", "level"],
-          0, ["interpolate", ["linear"], ["zoom"], 5, 0.5, 12, 0.65, 16, 0.75],
-          ["interpolate", ["linear"], ["zoom"], 5, 0.75, 12, 0.9, 16, 1.0],
+        "line-opacity": ["interpolate", ["linear"], ["zoom"],
+          5, ["match", ["get", "level"], 0, 0.5, 0.75],
+          12, ["match", ["get", "level"], 0, 0.65, 0.9],
+          16, ["match", ["get", "level"], 0, 0.75, 1.0],
         ],
       },
     },
@@ -231,52 +270,111 @@ applyBasemap();
 
 /* ————— HUD wiring ————— */
 const $ = (id) => document.getElementById(id);
-const loRange = $("lo-range"), hiRange = $("hi-range");
-const loNum = $("lo-num"), hiNum = $("hi-num");
-const bandFill = $("band-fill");
 
 function setLayerVisible(id, on) {
   if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
 }
 
-function refreshBandPaint() {
-  if (map.getLayer("elev-band")) {
-    map.setPaintProperty("elev-band", "color-relief-color", bandColorExpression());
+function refreshBandPaint(i) {
+  if (map.getLayer("elev-band-" + i)) {
+    map.setPaintProperty("elev-band-" + i, "color-relief-color", bandColorExpression(state.bands[i]));
   }
 }
 
-function renderBandControls() {
-  loRange.value = state.lo; hiRange.value = state.hi;
-  loNum.value = state.lo; hiNum.value = state.hi;
-  const span = SLIDER_MAX - SLIDER_MIN;
-  bandFill.style.left = ((state.lo - SLIDER_MIN) / span) * 100 + "%";
-  bandFill.style.width = ((state.hi - state.lo) / span) * 100 + "%";
-  bandFill.style.background = state.color;
+/* Band layer ids are index-based, so on add/remove drop them all and re-add. */
+function rebuildBandLayers() {
+  const style = map.getStyle();
+  if (!style) return;
+  for (const l of style.layers) {
+    if (l.id.startsWith("elev-band-")) map.removeLayer(l.id);
+  }
+  const before = map.getLayer("contour-lines") ? "contour-lines" : undefined;
+  for (let i = 0; i < state.bands.length; i++) map.addLayer(bandLayerDef(i), before);
 }
 
-function setBand(lo, hi, fromLo) {
-  lo = clampFt(lo); hi = clampFt(hi);
-  if (lo >= hi) { if (fromLo) hi = Math.min(SLIDER_MAX, lo + 10); else lo = Math.max(SLIDER_MIN, hi - 10); }
-  state.lo = lo; state.hi = hi;
-  renderBandControls(); refreshBandPaint(); syncUrl();
+function bandCard(band, i) {
+  const card = document.createElement("div");
+  card.className = "band-card";
+  card.innerHTML = `
+    <div class="band-card-head">
+      <label class="switch-row"><input type="checkbox" class="b-on" /> band ${i + 1}</label>
+      ${state.bands.length > 1 ? '<button class="b-remove" title="Remove this band">×</button>' : ""}
+    </div>
+    <div class="band-slider">
+      <div class="track"><div class="fill"></div></div>
+      <input type="range" class="b-lo" min="${SLIDER_MIN}" max="${SLIDER_MAX}" step="10" aria-label="Band ${i + 1} lower limit, feet" />
+      <input type="range" class="b-hi" min="${SLIDER_MIN}" max="${SLIDER_MAX}" step="10" aria-label="Band ${i + 1} upper limit, feet" />
+    </div>
+    <div class="band-numbers">
+      <label>low <input type="number" class="b-lo-num" min="${SLIDER_MIN}" max="${SLIDER_MAX}" step="10" /> ft</label>
+      <label>high <input type="number" class="b-hi-num" min="${SLIDER_MIN}" max="${SLIDER_MAX}" step="10" /> ft</label>
+    </div>
+    <div class="band-style">
+      <label title="Band color">color <input type="color" class="b-color" /></label>
+      <label title="Band opacity">opacity <input type="range" class="b-alpha" min="5" max="90" step="5" /></label>
+    </div>`;
+  const q = (sel) => card.querySelector(sel);
+  const fill = q(".fill");
+
+  const syncCard = () => {
+    q(".b-lo").value = band.lo; q(".b-hi").value = band.hi;
+    q(".b-lo-num").value = band.lo; q(".b-hi-num").value = band.hi;
+    const span = SLIDER_MAX - SLIDER_MIN;
+    fill.style.left = ((band.lo - SLIDER_MIN) / span) * 100 + "%";
+    fill.style.width = ((band.hi - band.lo) / span) * 100 + "%";
+    fill.style.background = band.color;
+  };
+  const setRange = (lo, hi, fromLo) => {
+    lo = clampFt(lo); hi = clampFt(hi);
+    if (lo >= hi) { if (fromLo) hi = Math.min(SLIDER_MAX, lo + 10); else lo = Math.max(SLIDER_MIN, hi - 10); }
+    band.lo = lo; band.hi = hi;
+    syncCard(); refreshBandPaint(i); syncUrl();
+  };
+
+  q(".b-on").checked = band.on;
+  q(".b-on").addEventListener("change", (e) => {
+    band.on = e.target.checked; setLayerVisible("elev-band-" + i, band.on); syncUrl();
+  });
+  q(".b-lo").addEventListener("input", (e) => setRange(+e.target.value, band.hi, true));
+  q(".b-hi").addEventListener("input", (e) => setRange(band.lo, +e.target.value, false));
+  q(".b-lo-num").addEventListener("change", (e) => setRange(intOr(e.target.value, band.lo), band.hi, true));
+  q(".b-hi-num").addEventListener("change", (e) => setRange(band.lo, intOr(e.target.value, band.hi), false));
+  q(".b-color").value = band.color;
+  q(".b-color").addEventListener("input", (e) => {
+    band.color = e.target.value; syncCard(); refreshBandPaint(i); syncUrl();
+  });
+  q(".b-alpha").value = band.alpha;
+  q(".b-alpha").addEventListener("input", (e) => {
+    band.alpha = +e.target.value; refreshBandPaint(i); syncUrl();
+  });
+  const rm = q(".b-remove");
+  if (rm) rm.addEventListener("click", () => {
+    state.bands.splice(i, 1);
+    rebuildBandLayers(); renderBands(); syncUrl();
+  });
+
+  syncCard();
+  return card;
 }
 
-loRange.addEventListener("input", () => setBand(+loRange.value, state.hi, true));
-hiRange.addEventListener("input", () => setBand(state.lo, +hiRange.value, false));
-loNum.addEventListener("change", () => setBand(intOr(loNum.value, state.lo), state.hi, true));
-hiNum.addEventListener("change", () => setBand(state.lo, intOr(hiNum.value, state.hi), false));
+function renderBands() {
+  $("bands").replaceChildren(...state.bands.map(bandCard));
+  $("band-add").style.display = state.bands.length >= MAX_BANDS ? "none" : "";
+}
 
-$("band-color").value = state.color;
-$("band-color").addEventListener("input", (e) => {
-  state.color = e.target.value; renderBandControls(); refreshBandPaint(); syncUrl();
-});
-$("band-alpha").value = state.alpha;
-$("band-alpha").addEventListener("input", (e) => {
-  state.alpha = +e.target.value; refreshBandPaint(); syncUrl();
+$("band-add").addEventListener("click", () => {
+  if (state.bands.length >= MAX_BANDS) return;
+  const prev = state.bands[state.bands.length - 1];
+  const color = BAND_COLORS.find((c) => !state.bands.some((b) => b.color === c)) ||
+    BAND_COLORS[state.bands.length % BAND_COLORS.length];
+  // stack the new band on top of the previous one, same width
+  state.bands.push(normalizeBand({
+    lo: prev.hi, hi: prev.hi + (prev.hi - prev.lo), color, alpha: prev.alpha, on: true,
+  }));
+  rebuildBandLayers(); renderBands(); syncUrl();
 });
 
 const toggles = [
-  ["band-on", "band", () => setLayerVisible("elev-band", state.band)],
   ["contours-on", "contours", () => {
     setLayerVisible("contour-lines", state.contours);
     setLayerVisible("contour-labels", state.contours && state.labels);
@@ -295,8 +393,9 @@ $("streets-on").addEventListener("change", (e) => {
 });
 
 $("preset-cass").addEventListener("click", () => {
-  setBand(2000, 4000, true);
-  if (!state.band) { state.band = true; $("band-on").checked = true; setLayerVisible("elev-band", true); syncUrl(); }
+  const b = state.bands[0];
+  b.lo = 2000; b.hi = 4000; b.on = true;
+  renderBands(); refreshBandPaint(0); setLayerVisible("elev-band-0", true); syncUrl();
   map.flyTo({ center: [-79.916, 38.397], zoom: 11.3, duration: 2500 });
 });
 
@@ -305,6 +404,13 @@ $("hud-collapse").addEventListener("click", () => {
   hud.classList.toggle("collapsed");
   $("hud-collapse").textContent = hud.classList.contains("collapsed") ? "+" : "–";
 });
+
+/* On phones the expanded HUD covers half the map — start collapsed.
+   Match the CSS mobile query: real touch devices, not narrow desktop windows. */
+if (window.matchMedia("(pointer: coarse) and (max-width: 820px)").matches) {
+  $("hud").classList.add("collapsed");
+  $("hud-collapse").textContent = "+";
+}
 
 /* current contour interval readout */
 function currentInterval(zoom) {
@@ -370,7 +476,7 @@ function elevationAt(lngLat, zoom) {
 }
 
 let readoutBusy = false;
-map.on("mousemove", (e) => {
+function updateReadout(e) {
   if (readoutBusy) return;
   readoutBusy = true;
   setTimeout(() => (readoutBusy = false), 90);
@@ -380,7 +486,9 @@ map.on("mousemove", (e) => {
     $("readout-ll").textContent =
       e.lngLat.lat.toFixed(4) + ", " + e.lngLat.lng.toFixed(4);
   });
-});
+}
+map.on("mousemove", updateReadout);
+map.on("click", updateReadout); // touch devices: tap to sample elevation
 
-renderBandControls();
+renderBands();
 syncUrl();

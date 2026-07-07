@@ -26,8 +26,10 @@ not fetched from a pre-drawn, generalized contour layer:
 
 - Contour intervals adapt to zoom, from 5,000 ft at continental scale down to **5 ft**
   minors at street scale, with heavier index (major) lines and elevation labels in feet.
-- Elevation band: dual slider + numeric inputs (ft), color picker, opacity control.
-  Band edges are hard cutoffs (a near-step color ramp), rendered per-pixel.
+- Elevation bands: up to three independent bands, each with dual slider + numeric
+  inputs (ft), color picker, and opacity control. Bands render as separate layers, so
+  they stack (e.g. yellow 1,000–2,000 ft under red 2,000–8,000 ft). Band edges are hard
+  cutoffs (a near-step color ramp), rendered per-pixel.
 - Basemap toggle: OpenFreeMap streets/labels or a clean quad-paper minimal mode.
 - Hillshade, contour, and label toggles; live cursor elevation readout (decoded directly
   from Terrarium pixels); current-interval readout.
