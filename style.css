@@ -127,15 +127,6 @@ html, body { margin: 0; padding: 0; height: 100%; }
 }
 .band-style input[type="range"] { width: 90px; accent-color: var(--band); }
 
-.preset {
-  margin-top: 10px; width: 100%;
-  background: var(--ink-2); color: var(--bone);
-  border: 1px solid var(--hair); border-radius: 6px;
-  font-family: var(--mono); font-size: 11px; padding: 6px 8px;
-  cursor: pointer; text-align: left;
-}
-.preset:hover { border-color: var(--band); }
-
 /* toggles */
 .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
 .switch-row { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--bone); }
@@ -189,7 +180,6 @@ html, body { margin: 0; padding: 0; height: 100%; }
   .band-style input[type="color"] { width: 32px; height: 26px; }
   .switch-row { padding: 4px 0; }
   .switch-row input, .switch input { width: 18px; height: 18px; }
-  .preset { padding: 10px; font-size: 12px; }
   #hud-collapse { width: 28px; height: 28px; }
   .band-add { padding: 6px 12px; font-size: 11px; }
   .b-remove { font-size: 18px; padding: 4px 8px; }

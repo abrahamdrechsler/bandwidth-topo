@@ -15,7 +15,7 @@ const DEM_ATTR =
   '<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a> © Mapzen/AWS, USGS 3DEP, SRTM, GEBCO';
 const STREETS_STYLE = "https://tiles.openfreemap.org/styles/bright";
 const GLYPHS = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
-const SLIDER_MIN = 0, SLIDER_MAX = 14500;
+const SLIDER_MIN = -1000, SLIDER_MAX = 30000;
 
 /* Contour interval schedule, in FEET: zoom → [minor, major].
    Applies at that tile zoom and above, until the next key. */
@@ -392,13 +392,6 @@ $("streets-on").addEventListener("change", (e) => {
   state.streets = e.target.checked; applyBasemap(); syncUrl();
 });
 
-$("preset-cass").addEventListener("click", () => {
-  const b = state.bands[0];
-  b.lo = 2000; b.hi = 4000; b.on = true;
-  renderBands(); refreshBandPaint(0); setLayerVisible("elev-band-0", true); syncUrl();
-  map.flyTo({ center: [-79.916, 38.397], zoom: 11.3, duration: 2500 });
-});
-
 $("hud-collapse").addEventListener("click", () => {
   const hud = $("hud");
   hud.classList.toggle("collapsed");
@@ -488,7 +481,9 @@ function updateReadout(e) {
   });
 }
 map.on("mousemove", updateReadout);
-map.on("click", updateReadout); // touch devices: tap to sample elevation
+// touch devices: track the finger while tapping or dragging
+map.on("touchstart", updateReadout);
+map.on("touchmove", updateReadout);
 
 renderBands();
 syncUrl();

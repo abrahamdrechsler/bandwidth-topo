@@ -34,7 +34,6 @@ not fetched from a pre-drawn, generalized contour layer:
 - Hillshade, contour, and label toggles; live cursor elevation readout (decoded directly
   from Terrarium pixels); current-interval readout.
 - Shareable URLs: view in the `#hash`, band/layer settings in the query string.
-- Preset: **Cass, WV · 2,000–4,000 ft**.
 
 ## Accuracy caveat (read this)
 
